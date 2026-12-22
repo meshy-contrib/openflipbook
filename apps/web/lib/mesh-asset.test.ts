@@ -18,7 +18,10 @@ describe("generated asset boundary", () => {
   });
   it("only downloads provider-hosted HTTPS assets", () => {
     expect(meshDownloadUrl("https://v3b.fal.media/files/model.glb")).toContain("model.glb");
+    expect(meshDownloadUrl("https://assets.meshy.ai/tasks/123/output/model.glb", true)).toContain("model.glb");
+    expect(() => meshDownloadUrl("https://assets.meshy.ai/tasks/123/output/model.glb")).toThrow();
     for (const url of ["http://fal.media/a", "https://fal.media.evil.test/a", "https://127.0.0.1/a", "https://x:secret@fal.media/a", "https://fal.media:9000/a"]) expect(() => meshDownloadUrl(url)).toThrow();
+    for (const url of ["http://assets.meshy.ai/a", "https://assets.meshy.ai.evil.test/a", "https://x:secret@assets.meshy.ai/a", "https://assets.meshy.ai:8443/a"]) expect(() => meshDownloadUrl(url, true)).toThrow();
   });
   it("preserves asset identity through scene validation and records replacement", () => {
     const definition = {...gardenScene(), objects: [{...newComponent("mesh", 5, 5), asset_id: "mesh_example"}]};

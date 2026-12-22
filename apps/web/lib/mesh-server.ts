@@ -5,7 +5,7 @@ import { requireCreator, CreatorError } from "./creator";
 import { withDbTransaction } from "./db";
 import { getStoredBytes } from "./r2";
 import { isSafeId } from "./ids";
-import { MESH_IMAGE_MODEL } from "./mesh-asset";
+import { isImageMeshModel, MESH_IMAGE_MODEL } from "./mesh-asset";
 import { readMeshSource } from "./mesh-source";
 import { assetPipeline, type AssetKind, type BuildAssetKind } from "./asset-pipeline";
 import { savedMeshDimensions } from "./mesh-geometry-server";
@@ -35,7 +35,7 @@ async function loadImageMeshCapabilities(db: Db, kind: AssetKind) {
   if (kind !== "mesh") return undefined;
   try {
     const capabilities = await assetBackend(kind, "image-capabilities");
-    if (capabilities.model !== MESH_IMAGE_MODEL || !await assetWorkerAvailable(db, kind, false, true)) {
+    if (!isImageMeshModel(capabilities.model) || !await assetWorkerAvailable(db, kind, false, true)) {
       return { ...capabilities, enabled: false, reason: "Image mesh worker unavailable. Restart the asset worker after upgrading." };
     }
     return capabilities;
@@ -82,7 +82,7 @@ function parseMeshSubmitInput(input: Record<string, unknown>, kind: BuildAssetKi
   if (!isSafeId(input.id) || typeof input.prompt !== "string" || input.prompt.trim().length < 3 || input.prompt.length > 1024 || input.confirmed !== true) {
     throw new CreatorError("A prompt and generation consent are required", 400);
   }
-  const image = kind === "mesh" && input.model === MESH_IMAGE_MODEL;
+  const image = kind === "mesh" && isImageMeshModel(input.model);
   if (image !== (typeof input.source_id === "string") || (!image && input.source_id !== undefined)) {
     throw new CreatorError("Image generation requires a saved concept and the image model", 400);
   }

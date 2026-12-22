@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Box, LoaderCircle, Plus, RefreshCw, Replace, Sparkles, X } from "lucide-react";
-import type { MeshJob, MeshSource, SavedMesh, MeshPlacement } from "@/lib/mesh-asset";
+import { isMeshyMeshModel, type MeshJob, type MeshSource, type SavedMesh, type MeshPlacement } from "@/lib/mesh-asset";
 import type { MaterialAsset } from "@/lib/surface-material";
 import MeshSourcePicker from "./mesh-source-picker";
 import MeshImporter from "./mesh-importer";
@@ -72,7 +72,7 @@ function MeshGeneratorPanel({sessionId, onPlace, kind = "mesh", onAssets, replac
     {importing ? <MeshImporter sessionId={sessionId} onImported={asset => setSavedMeshes(old => [asset, ...old.filter(a => a.id !== asset.id)])}/> : <>
     {image && <MeshSourcePicker key={sessionId} sessionId={sessionId} selected={source} disabled={busy || !!pending.current} onSelect={value => { setSource(value); setConfirmed(false); if (!prompt && value) setPrompt(value.label.length >= 3 ? value.label : "Concept mesh"); }}/>}
     <label>{material ? "Material description" : image ? "Asset name" : "Object description"}<textarea aria-label={material ? "Material description" : image ? "Mesh asset name" : "3D object description"} value={prompt} maxLength={1024} disabled={busy || !!pending.current} onChange={e => setPrompt(e.target.value)} placeholder={material ? "Weathered limestone blocks, cool grey, fine pale mortar" : image ? "Timber bakery concept" : "A narrow timber bakery, teal tiled roof, stone chimney"}/></label>
-    <div className={s.meshMeta}>{material ? "Seedream 5 Pro / base color" : image ? "Hunyuan3D v3 / image-conditioned mesh" : "Hunyuan3D v3 / textured mesh"}</div>
+    <div className={s.meshMeta}>{material ? "Seedream 5 Pro / base color" : isMeshyMeshModel(config?.model) ? (image ? "Meshy v2 / image-conditioned mesh" : "Meshy v2 / textured mesh") : image ? "Hunyuan3D v3 / image-conditioned mesh" : "Hunyuan3D v3 / textured mesh"}</div>
     {config?.enabled ? <label className={s.checkbox}><input type="checkbox" checked={confirmed} disabled={busy || !!pending.current} onChange={e => setConfirmed(e.target.checked)}/>Reserve ${reservation.toFixed(2)} for this generation</label> : <p role="status">{config?.reason || "Checking 3D generation availability..."}</p>}
     <button onClick={() => void generate()} disabled={!config?.enabled || !confirmed || prompt.trim().length < 3 || busy || active || image && !source}>{busy ? <LoaderCircle size={16}/> : <Sparkles size={16}/>} {pending.current ? `Retry saved ${kind} request` : `Generate ${kind}`}</button>
     </>}

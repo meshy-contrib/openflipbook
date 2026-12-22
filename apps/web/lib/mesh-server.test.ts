@@ -54,7 +54,7 @@ import { processNextMeshJob } from "./mesh-execution";
 import { processNextAssetJob } from "./mesh-execution";
 import { MATERIAL_MODEL } from "./asset-pipeline";
 import { fixtureMaterial } from "../e2e/fixtures/material-jpeg";
-import { MESH_MODEL, MESH_IMAGE_MODEL } from "./mesh-asset";
+import { MESH_MODEL, MESH_IMAGE_MODEL, MESHY_MESH_MODEL } from "./mesh-asset";
 import { saveMeshSource, meshSources, meshSourceBytes, readMeshSource } from "./mesh-source";
 import { uploadJpeg, getStoredBytes } from "./r2";
 import { buildInputHash } from "./place-build-execution";
@@ -1397,4 +1397,23 @@ it("extends the work lease when the keyframe gate starts, so a slow gate is neve
   expect(reclaimed).toBe(false);
   expect(illustrationJob()).toMatchObject({ status: "ready", keyframe_gate: { status: "measured" } });
   expect(store("illustration_assets").get("world:illustration_run1")!.keyframe).toMatchObject({ gate: "passed", chosen: 0 });
+});
+it("supports opt-in Meshy v2 mesh jobs, passes model on status reads, and downloads from assets.meshy.ai", async () => {
+  const meshyParams = { ai_model: "latest", should_texture: true, texture_model: "meshy-7", enable_pbr: true, should_remesh: true, topology: "triangle", target_polycount: 40000, target_formats: ["glb"] };
+  const meshyConfig = { enabled: true, model: MESHY_MESH_MODEL, reservation: 1, parameters: meshyParams };
+  provider.mockImplementation(async (url: string) => {
+    if (url.endsWith("/mesh/capabilities")) return Response.json(meshyConfig);
+    if (url.endsWith("/mesh/submit")) return Response.json({ request_id: "meshy1", model: MESHY_MESH_MODEL });
+    if (url.includes("/mesh/requests/meshy1")) return Response.json({ status: "ready", model_glb: { url: "https://assets.meshy.ai/tasks/meshy1/output/model.glb" }, seed: null });
+    if (url === "https://assets.meshy.ai/tasks/meshy1/output/model.glb") return new Response(glb());
+    return Response.json({ enabled: false, model: MESH_IMAGE_MODEL, reservation: 0 });
+  });
+  await submitMesh("world", { id: "run1", prompt: "A stone bakery", confirmed: true, reservation: 1, model: MESHY_MESH_MODEL, parameters: meshyParams });
+  await processNextMeshJob(db);
+  expect(job()).toMatchObject({ status: "queued", request_id: "meshy1", model: MESHY_MESH_MODEL });
+  job().next_check = new Date(0);
+  await processNextMeshJob(db);
+  expect(provider.mock.calls.some(([url]) => url === `https://backend.test/mesh/requests/meshy1?model=${encodeURIComponent(MESHY_MESH_MODEL)}`)).toBe(true);
+  expect(job().status).toBe("ready");
+  expect(store("mesh_assets").get("world:mesh_run1")!.model).toBe(MESHY_MESH_MODEL);
 });

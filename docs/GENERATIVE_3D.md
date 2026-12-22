@@ -181,11 +181,13 @@ exteriors from props; neither creates an inferred structural interior.
 
 ## Configuration
 
-Backend: existing `FAL_KEY`, `SHARED_TOKEN`, `MESH_GENERATION_ENABLED=1`, and a
-positive `MESH_RESERVATION_USD` no greater than 10. Web: matching shared token,
-`MODAL_API_URL`, existing Mongo/R2 configuration, and `MESH_DAILY_CAP_USD` (default
-4, must be finite and positive). Mongo transactions are required, as with scene
-application. Deploy/restart the backend to register `/mesh` routes.
+Backend: existing `FAL_KEY` (or `MESH_PROVIDER=meshy` with `MESHY_API_KEY` for
+opt-in Meshy API v2 text-to-3D and image-to-3D), `SHARED_TOKEN`,
+`MESH_GENERATION_ENABLED=1`, and a positive `MESH_RESERVATION_USD` no greater
+than 10. Web: matching shared token, `MODAL_API_URL`, existing Mongo/R2
+configuration, and `MESH_DAILY_CAP_USD` (default 4, must be finite and
+positive). Mongo transactions are required, as with scene application.
+Deploy/restart the backend to register `/mesh` routes.
 
 Image mode is separately opt-in: `MESH_IMAGE_GENERATION_ENABLED=1` and a finite
 positive `MESH_IMAGE_RESERVATION_USD` no greater than 10 on the backend. Defaults
@@ -260,10 +262,11 @@ This is not a claim of exactly-once remote execution or a guaranteed invoice cap
   promise to cancel provider billing. Late IDs are retained for audit and late
   uploads cannot resurrect cancellation. An interrupted upload may leave an
   unreferenced blob; automatic orphan cleanup remains unfinished.
-- Only HTTPS fal.media assets are downloaded, without redirects, up to 80 MiB.
-  GLB checks reject external resources, required extensions, animation, skins,
-  excessive declared primitive counts and invalid headers. This is a constrained
-  loader, not a complete glTF conformance or hostile-content validator.
+- Only HTTPS `fal.media` assets (and `assets.meshy.ai` for Meshy mesh jobs) are
+  downloaded, without redirects, up to 80 MiB. GLB checks reject external
+  resources, required extensions, animation, skins, excessive declared primitive
+  counts and invalid headers. This is a constrained loader, not a complete glTF
+  conformance or hostile-content validator.
 - Saved bytes are SHA-256 checked. Assets are world-scoped and creator-gated.
   Forks bind to the same immutable bytes without copying generation jobs.
 - Missing/corrupted assets fail visibly. There is no procedural-object fallback.

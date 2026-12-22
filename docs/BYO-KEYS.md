@@ -158,6 +158,12 @@ tiers; non-fal backends collapse to a single `IMAGE_MODEL`, and edit-mode stays
 on fal. Note fal is the expensive part of a page, so this is the bigger
 cost/lock-in lever — but image quality varies a lot by model.
 
+**3D meshes** also support an opt-in Meshy v2 backend: set `MESH_PROVIDER=meshy`
+and `MESHY_API_KEY` on the modal backend alongside `SHARED_TOKEN`,
+`MESH_GENERATION_ENABLED=1`, and `MESH_RESERVATION_USD` (plus the
+`MESH_IMAGE_*` vars for image-to-3D). Leave `MESH_PROVIDER` unset to keep fal
+Hunyuan3D v3 as the default; see [`GENERATIVE_3D.md`](./GENERATIVE_3D.md).
+
 ## Cost notes
 
 - OpenRouter Gemini 3 Flash ($0.50/M in, $3/M out): planner ≈ $0.0005 / request, VLM ≈ $0.0015 / click resolution.

@@ -3,7 +3,7 @@ import type { ClientSession, Db } from "mongodb";
 import { CreatorError } from "./creator";
 import { assetPipeline, ILLUSTRATION_EDIT_MODEL, isKeyframeModel, validFluxReferenceQuote, type AssetKind, type AssetQuote } from "./asset-pipeline";
 import { assetBackend, assetWorkerAvailable, type MeshJobDoc } from "./mesh-execution";
-import { MESH_IMAGE_MODEL } from "./mesh-asset";
+import { isImageMeshModel, isTextMeshModel } from "./mesh-asset";
 import { reserveGenerationSpend } from "./generation-reservation";
 import { usesIllustrationIdentity } from "./illustration-identity";
 
@@ -22,11 +22,14 @@ export async function cancelReservedAsset(db: Db, session: ClientSession, sid: s
 export async function checkedAssetQuote(db: Db, kind: AssetKind, input: Record<string, unknown>): Promise<AssetQuote> {
   let config;
   const region = kind === "illustration" && input.model === ILLUSTRATION_EDIT_MODEL;
-  const image = kind === "mesh" && input.model === MESH_IMAGE_MODEL;
+  const image = kind === "mesh" && isImageMeshModel(input.model);
   const keyframe = kind === "illustration" && isKeyframeModel(input.model);
   try { config = await assetBackend(kind, region ? "region-capabilities" : image ? "image-capabilities" : keyframe ? "keyframe-capabilities" : "capabilities"); } catch { throw new CreatorError("Asset generation backend unavailable", 503); }
+  const modelOk = keyframe ? isKeyframeModel(config.model)
+    : kind === "mesh" ? (image ? isImageMeshModel(config.model) : isTextMeshModel(config.model))
+    : config.model === (region ? ILLUSTRATION_EDIT_MODEL : assetPipeline(kind).model);
   if (!config.enabled || !Number.isFinite(config.reservation) || config.reservation <= 0 || config.reservation > 10
-    || (keyframe ? !isKeyframeModel(config.model) : config.model !== (region ? ILLUSTRATION_EDIT_MODEL : image ? MESH_IMAGE_MODEL : assetPipeline(kind).model)) || !config.parameters || typeof config.parameters !== "object" || Array.isArray(config.parameters)) throw new CreatorError("Asset generation is not enabled", 503);
+    || !modelOk || !config.parameters || typeof config.parameters !== "object" || Array.isArray(config.parameters)) throw new CreatorError("Asset generation is not enabled", 503);
   if (input.reservation !== config.reservation || input.model !== undefined && input.model !== config.model
     || input.parameters !== undefined && !isDeepStrictEqual(input.parameters, config.parameters)) throw new CreatorError("Generation configuration changed. Review the new reservation.", 409);
   if (keyframe && !validFluxReferenceQuote(config)) throw new CreatorError("The structural keyframe capability is incompatible", 503);

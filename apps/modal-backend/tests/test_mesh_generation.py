@@ -184,3 +184,114 @@ async def test_result_rejection_vs_transient_error(monkeypatch, code, terminal):
     else:
         with pytest.raises(FalClientHTTPError):
             await mesh.status("request-1")
+
+
+def test_meshy_configuration_and_unsupported_provider(monkeypatch):
+    monkeypatch.setenv("MESH_PROVIDER", "unknown")
+    monkeypatch.setenv("MESH_GENERATION_ENABLED", "1")
+    monkeypatch.setenv("SHARED_TOKEN", "configured")
+    monkeypatch.setenv("MESH_RESERVATION_USD", "1")
+    assert mesh.configuration()["enabled"] is False
+
+    monkeypatch.setenv("MESH_PROVIDER", "meshy")
+    monkeypatch.delenv("MESHY_API_KEY", raising=False)
+    monkeypatch.delenv("FAL_KEY", raising=False)
+    assert mesh.configuration()["enabled"] is False
+    monkeypatch.setenv("MESHY_API_KEY", "msy_test_key")
+    config = mesh.configuration()
+    assert config["enabled"] is True
+    assert config["model"] == mesh.MESHY_MODEL
+    assert config["parameters"] == mesh.MESHY_PARAMETERS
+    assert mesh.configuration(image=True)["enabled"] is False
+    monkeypatch.setenv("MESH_IMAGE_GENERATION_ENABLED", "1")
+    monkeypatch.setenv("MESH_IMAGE_RESERVATION_USD", "1")
+    image_config = mesh.configuration(image=True)
+    assert image_config["enabled"] is True
+    assert image_config["model"] == mesh.MESHY_IMAGE_MODEL
+
+
+@pytest.mark.asyncio
+async def test_meshy_text_submit_and_prompt_limit(monkeypatch):
+    import json
+    monkeypatch.setenv("MESH_PROVIDER", "meshy")
+    monkeypatch.setenv("MESH_GENERATION_ENABLED", "1")
+    monkeypatch.setenv("SHARED_TOKEN", "configured")
+    monkeypatch.setenv("MESHY_API_KEY", "msy_test_key")
+    monkeypatch.setenv("MESH_RESERVATION_USD", "1")
+    calls = []
+    def handler(request):
+        calls.append(request)
+        assert str(request.url) == "https://api.meshy.ai/openapi/v2/text-to-3d"
+        assert request.method == "POST"
+        assert request.headers["Authorization"] == "Bearer msy_test_key"
+        assert request.headers["User-Agent"] == mesh.MESHY_USER_AGENT
+        assert json.loads(request.content) == {"prompt": "A stone bakery", **mesh.MESHY_PARAMETERS}
+        return httpx.Response(202, json={"id": "meshy-task-1", "status": "PENDING"})
+    mock_submit_transport(monkeypatch, handler)
+    result = await mesh.submit(mesh.MeshInput(prompt="A stone bakery", model=mesh.MESHY_MODEL, reservation=1, parameters=mesh.MESHY_PARAMETERS))
+    assert result == {"request_id": "meshy-task-1", "model": mesh.MESHY_MODEL}
+    assert len(calls) == 1
+    with pytest.raises(HTTPException) as error:
+        await mesh.submit(mesh.MeshInput(prompt="a" * 801, model=mesh.MESHY_MODEL, reservation=1, parameters=mesh.MESHY_PARAMETERS))
+    assert error.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_meshy_image_submit_sends_private_data_uri(monkeypatch):
+    import json
+    monkeypatch.setenv("MESH_PROVIDER", "meshy")
+    monkeypatch.setenv("MESH_IMAGE_GENERATION_ENABLED", "1")
+    monkeypatch.setenv("SHARED_TOKEN", "configured")
+    monkeypatch.setenv("MESHY_API_KEY", "msy_test_key")
+    monkeypatch.setenv("MESH_IMAGE_RESERVATION_USD", "1")
+    data = image_input()
+    calls = []
+    def handler(request):
+        calls.append(request)
+        assert str(request.url) == "https://api.meshy.ai/openapi/v2/image-to-3d"
+        assert request.headers["Authorization"] == "Bearer msy_test_key"
+        assert request.headers["User-Agent"] == mesh.MESHY_USER_AGENT
+        assert json.loads(request.content) == {"image_url": data, **mesh.MESHY_PARAMETERS}
+        return httpx.Response(202, json={"id": "meshy-image-1", "status": "PENDING"})
+    mock_submit_transport(monkeypatch, handler)
+    result = await mesh.submit(mesh.MeshInput(prompt="Display label only", model=mesh.MESHY_IMAGE_MODEL, reservation=1, parameters=mesh.MESHY_PARAMETERS, input_image_url=data))
+    assert result == {"request_id": "meshy-image-1", "model": mesh.MESHY_IMAGE_MODEL}
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload,expected", [
+    ({"status": "PENDING"}, {"status": "queued"}),
+    ({"status": "IN_PROGRESS"}, {"status": "running"}),
+    ({"status": "FAILED"}, {"status": "failed", "error": "The provider failed this generation. No automatic retry was submitted."}),
+    ({"status": "CANCELED"}, {"status": "failed", "error": "The provider failed this generation. No automatic retry was submitted."}),
+    ({"status": "SUCCEEDED", "output": {"model_urls": {"glb": "https://assets.meshy.ai/tasks/meshy-1/output/model.glb"}}},
+     {"status": "ready", "model_glb": {"url": "https://assets.meshy.ai/tasks/meshy-1/output/model.glb"}, "seed": None}),
+])
+async def test_meshy_status_mapping(monkeypatch, payload, expected):
+    monkeypatch.setenv("SHARED_TOKEN", "configured")
+    monkeypatch.setenv("MESHY_API_KEY", "msy_test_key")
+    monkeypatch.setenv("MESH_PROVIDER", "fal")
+    monkeypatch.setenv("MESH_GENERATION_ENABLED", "0")
+    def handler(request):
+        assert request.method == "GET"
+        assert str(request.url) == "https://api.meshy.ai/openapi/v2/tasks/meshy-1"
+        assert request.headers["Authorization"] == "Bearer msy_test_key"
+        assert request.headers["User-Agent"] == mesh.MESHY_USER_AGENT
+        return httpx.Response(200, json=payload)
+    mock_submit_transport(monkeypatch, handler)
+    assert await mesh.status("meshy-1", mesh.MESHY_MODEL) == expected
+
+
+@pytest.mark.asyncio
+async def test_meshy_status_requires_key_and_rejects_unknown_state(monkeypatch):
+    monkeypatch.setenv("SHARED_TOKEN", "configured")
+    monkeypatch.delenv("MESHY_API_KEY", raising=False)
+    with pytest.raises(HTTPException) as error:
+        await mesh.status("meshy-1", mesh.MESHY_IMAGE_MODEL)
+    assert error.value.status_code == 503
+    monkeypatch.setenv("MESHY_API_KEY", "msy_test_key")
+    mock_submit_transport(monkeypatch, lambda _req: httpx.Response(200, json={"status": "MYSTERY"}))
+    with pytest.raises(HTTPException) as unknown:
+        await mesh.status("meshy-1", mesh.MESHY_IMAGE_MODEL)
+    assert unknown.value.status_code == 502

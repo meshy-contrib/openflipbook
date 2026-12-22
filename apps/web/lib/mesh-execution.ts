@@ -4,7 +4,7 @@ import { withDbTransaction } from "./db";
 import { modalAuthHeaders, modalUrl } from "./modal";
 import { getStoredBytes, uploadJpeg } from "./r2";
 import { isSafeId } from "./ids";
-import { meshDownloadUrl, MESH_IMAGE_MODEL, type MeshJob } from "./mesh-asset";
+import { isImageMeshModel, isMeshyMeshModel, meshDownloadUrl, type MeshJob } from "./mesh-asset";
 import { prepareMeshInput } from "./mesh-source";
 import { assetPipeline, validateAssetBytes, type AssetKind } from "./asset-pipeline";
 import type { SceneDoc } from "./place-scene-store";
@@ -22,7 +22,7 @@ import { finishKeyframe, keyframeGateBody, type KeyframePasses } from "./illustr
 import type { IllustrationKeyframe } from "./place-view";
 import { normalizeNanoKeyframe } from "./illustration-nano-output";
 
-const statusPath = (job: MeshJobDoc) => `requests/${encodeURIComponent(job.request_id!)}${isKeyframeModel(job.model) || [ILLUSTRATION_EDIT_MODEL, MESH_IMAGE_MODEL].includes(job.model) ? `?model=${encodeURIComponent(job.model)}` : ""}`;
+const statusPath = (job: MeshJobDoc) => `requests/${encodeURIComponent(job.request_id!)}${isKeyframeModel(job.model) || isImageMeshModel(job.model) || isMeshyMeshModel(job.model) || job.model === ILLUSTRATION_EDIT_MODEL ? `?model=${encodeURIComponent(job.model)}` : ""}`;
 export const wireMesh = (job: MeshJobDoc): MeshJob => ({ id: job.id, prompt: job.prompt, model: job.model, status: job.status, reservation: job.reservation,
   ...(job.asset_id ? { asset_id: job.asset_id } : {}), ...(job.source_id ? { source_id: job.source_id } : {}), ...(job.error ? { error: job.error } : {}) });
 export async function assetBackend(kind: AssetKind | "motion", path: string, body?: unknown, timeout = 90_000, limit = 100_000) {
@@ -71,7 +71,7 @@ async function submitScheduledAsset(db: Db, kind: AssetKind) {
     if (!candidate) return false;
     try {
       if (kind === "mesh") {
-        if ((candidate.model === MESH_IMAGE_MODEL) !== !!candidate.image_input) throw new CreatorError("Mesh input is missing or incompatible", 409);
+        if (isImageMeshModel(candidate.model) !== !!candidate.image_input) throw new CreatorError("Mesh input is missing or incompatible", 409);
         if (candidate.image_input) {
           if (candidate.image_input.session_id !== candidate.session_id || candidate.source_id !== candidate.image_input.id) throw new CreatorError("Mesh source ownership mismatch", 409);
           imageInput = await prepareMeshInput(candidate.image_input);
@@ -158,9 +158,9 @@ async function submitScheduledAsset(db: Db, kind: AssetKind) {
   return true;
 }
 
-async function downloadAsset(kind: AssetKind, url: unknown) {
+async function downloadAsset(kind: AssetKind, url: unknown, allowMeshy = false) {
   const limit = assetPipeline(kind).maxBytes;
-  const response = await fetch(meshDownloadUrl(url), { redirect: "error", signal: AbortSignal.timeout(90_000) });
+  const response = await fetch(meshDownloadUrl(url, allowMeshy), { redirect: "error", signal: AbortSignal.timeout(90_000) });
   if (!response.ok || !response.body || Number(response.headers.get("content-length")) > limit) throw new Error("Generated asset download failed or exceeds its size limit");
   const reader = response.body.getReader(), chunks: Uint8Array[] = []; let size = 0;
   for (;;) { const { done, value } = await reader.read(); if (done) break; size += value.length; if (size > limit) { await reader.cancel(); throw new Error("Generated asset exceeds its size limit"); } chunks.push(value); }
@@ -268,7 +268,7 @@ async function storeAsset(db: Db, kind: AssetKind, job: MeshJobDoc, token: strin
         await col.updateOne({ _id: job._id, status: "storing", work_token: token }, { $set: { provider_result: fresh }, $unset: { refresh_result: "" } });
       }
       if (job.keyframe_input) ({ bytes, keyframe } = await finishKeyframeJob(db, job, token, response));
-      else bytes = await downloadAsset(kind, kind === "mesh" ? response.model_glb?.url : response.image?.url);
+      else bytes = await downloadAsset(kind, kind === "mesh" ? response.model_glb?.url : response.image?.url, kind === "mesh" && isMeshyMeshModel(job.model));
     }
     // Our depth-warp composite is a lossless PNG. registeredPixels below fully
     // decodes it; ordinary provider JPEGs retain their existing validation.

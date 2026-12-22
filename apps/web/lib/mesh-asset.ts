@@ -1,7 +1,12 @@
 export const MAX_MESH_BYTES = 80 * 1024 * 1024;
 export const MESH_MODEL = "fal-ai/hunyuan3d-v3/text-to-3d";
 export const MESH_IMAGE_MODEL = "fal-ai/hunyuan3d-v3/image-to-3d";
+export const MESHY_MESH_MODEL = "meshy/v2/text-to-3d";
+export const MESHY_MESH_IMAGE_MODEL = "meshy/v2/image-to-3d";
 export const IMPORTED_MESH_MODEL = "imported/glb";
+export const isTextMeshModel = (model: unknown): model is typeof MESH_MODEL | typeof MESHY_MESH_MODEL => model === MESH_MODEL || model === MESHY_MESH_MODEL;
+export const isImageMeshModel = (model: unknown): model is typeof MESH_IMAGE_MODEL | typeof MESHY_MESH_IMAGE_MODEL => model === MESH_IMAGE_MODEL || model === MESHY_MESH_IMAGE_MODEL;
+export const isMeshyMeshModel = (model: unknown): model is typeof MESHY_MESH_MODEL | typeof MESHY_MESH_IMAGE_MODEL => model === MESHY_MESH_MODEL || model === MESHY_MESH_IMAGE_MODEL;
 export interface MeshImportProvenance { kind: "imported_mesh"; filename: string; validator_version: string; warnings: string[] }
 export interface MeshSource {
   id: string; label: string; sha256: string; width: number; height: number;
@@ -43,9 +48,11 @@ export function validateMeshGlb(bytes: Uint8Array) {
   return { mesh_count: json.meshes.length, index_count: count };
 }
 
-export function meshDownloadUrl(value: unknown) {
+export function meshDownloadUrl(value: unknown, allowMeshy = false) {
   if (typeof value !== "string") throw new Error("Missing generated GLB");
   const url = new URL(value);
-  if (url.protocol !== "https:" || url.username || url.password || url.port || !(url.hostname === "fal.media" || url.hostname.endsWith(".fal.media"))) throw new Error("Unsupported mesh download host");
+  const allowedHost = url.hostname === "fal.media" || url.hostname.endsWith(".fal.media")
+    || (allowMeshy && url.hostname === "assets.meshy.ai");
+  if (url.protocol !== "https:" || url.username || url.password || url.port || !allowedHost) throw new Error("Unsupported mesh download host");
   return url.toString();
 }
